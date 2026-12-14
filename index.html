@@ -311,11 +311,32 @@ input[type=number]{-moz-appearance:textfield}
 #toast.on{display:flex}
 #toast button{background:transparent;color:#b9bdff;min-height:36px}
 </style>
+<style>
+#dlg{position:fixed;inset:0;z-index:40;background:rgba(10,12,30,.55);display:none;align-items:center;justify-content:center;padding:24px}
+#dlg.on{display:flex}
+#dlg .box{background:var(--card);color:var(--ink);border-radius:22px;padding:22px 20px 16px;width:100%;max-width:400px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+#dlg .dic{width:48px;height:48px;border-radius:16px;display:grid;place-items:center;background:var(--accs);color:var(--acc);margin-bottom:14px}
+#dlg.danger .dic{background:var(--dbg);color:var(--dn)}
+#dlg h3{margin:0 0 6px;font-size:19px;line-height:1.25}
+#dlg p{margin:0;color:var(--sub);font-size:14px;line-height:1.5}
+#dlg input{margin-top:14px;text-transform:uppercase;letter-spacing:.08em}
+#dlg .row{margin-top:18px;justify-content:flex-end}
+#dlg .row button{flex:1}
+#dOk{background:var(--acc);color:#fff}
+#dlg.danger #dOk{background:var(--dn)}
+#dOk:disabled{opacity:.45}
+</style>
+<div id="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dT"><div class="box">
+  <div class="dic" id="dIc"></div><h3 id="dT"></h3><p id="dM"></p>
+  <input id="dIn" autocomplete="off" autocapitalize="characters" hidden>
+  <div class="row"><button type="button" class="ghost" id="dNo">Cancel</button><button type="button" id="dOk">OK</button></div>
+</div></div>
 <div id="toast" role="status"><span id="toastT"></span><button id="toastB" hidden>Undo</button></div>
 
 <script>
 {
 const DEMO=false;
+const APP_VER='2.1 · 14 Dec 2026';
 /* Paste your Firebase web config here (from Firebase console > Project settings > Your apps). Leave null for no cloud. */
 const FB_CONFIG={apiKey:"AIzaSyCwAagxeRNYkM-feSHM6DBPyM-wqhjMpiA",authDomain:"my-expenses-9293c.firebaseapp.com",projectId:"my-expenses-9293c",storageBucket:"my-expenses-9293c.firebasestorage.app",messagingSenderId:"1093867781606",appId:"1:1093867781606:web:0354fe86171f87ece36a27"};
 const $=id=>document.getElementById(id);
@@ -476,6 +497,7 @@ function nav(t){if(t===tab)return;if(t==='home'){history.back();return}
   const st=history.state||{};if(st.t&&st.t!=='home')history.replaceState({t},'');else history.pushState({t},'');go(t)}
 let lastBack=0;
 addEventListener('popstate',e=>{
+  if($('dlg').classList.contains('on')){closeDlg(false,true);return}
   if($('sheet').classList.contains('on')){$('sheet').classList.remove('on');return}
   const st=e.state||{};
   if(st.root){if(Date.now()-lastBack<2000){history.back();return}lastBack=Date.now();history.pushState({t:'home'},'');if(tab!=='home')go('home');toast('Press back again to exit');return}
@@ -599,24 +621,23 @@ function renderMore(){
 }
 $('mTheme').addEventListener('click',e=>{const b=e.target.closest('[data-th]');if(!b)return;themePref=b.dataset.th;try{localStorage.setItem('emTheme',themePref)}catch(e){}applyTheme();renderMore()});
 $('mCatType').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b){catTab=b.dataset.k;renderMore()}});
-$('mCats').addEventListener('click',e=>{const b=e.target.closest('[data-delcat]');if(!b)return;const c=b.dataset.delcat;
+$('mCats').addEventListener('click',async e=>{const b=e.target.closest('[data-delcat]');if(!b)return;const c=b.dataset.delcat;
   if(S.cats[catTab].length<=1)return toast('Keep at least one category');
-  if(!confirm(`Remove "${c}"? Old transactions keep this name.`))return;
+  if(!await ask({title:`Remove "${c}"?`,msg:'Old transactions keep this category name.',ok:'Remove',danger:true,icon:'x'}))return;
   S.cats[catTab]=S.cats[catTab].filter(x=>x!==c);delete S.bud.cat[c];save();renderMore()});
 $('ncAdd').onclick=()=>{const c=$('ncName').value.trim();if(!c)return;if(S.cats[catTab].includes(c))return toast('Already exists');S.cats[catTab].push(c);$('ncName').value='';save();renderMore();toast('Category added')};
 $('naAdd').onclick=()=>{const n=$('naName').value.trim();if(!n)return toast('Enter an account name');S.accs.push({id:uid(),name:n,open:+$('naOpen').value||0});$('naName').value='';$('naOpen').value='';save();renderMore();toast('Account added')};
 $('mAccs').addEventListener('change',e=>{const id=e.target.dataset.open;if(!id)return;const a=S.accs.find(x=>x.id===id);if(a){a.open=+e.target.value||0;save();renderMore();toast('Opening balance saved')}});
-$('mAccs').addEventListener('click',e=>{const b=e.target.closest('[data-delacc]');if(!b)return;const id=b.dataset.delacc;
+$('mAccs').addEventListener('click',async e=>{const b=e.target.closest('[data-delacc]');if(!b)return;const id=b.dataset.delacc;
   if(S.tx.some(t=>t.acc===id||t.to===id))return toast('This account has transactions');
   if(S.accs.length<=1)return toast('Keep at least one account');
-  if(confirm('Delete this account?')){S.accs=S.accs.filter(a=>a.id!==id);save();renderMore()}});
-$('mRec').addEventListener('click',e=>{const b=e.target.closest('[data-delrec]');if(!b)return;if(confirm('Stop this repeating payment? Past entries stay.')){const id=b.dataset.delrec;S.rec=S.rec.filter(r=>r.id!==id);S.tx.forEach(t=>{if(t.rec===id)delete t.rec});save();renderMore()}});
+  if(await ask({title:'Delete this account?',msg:'It has no transactions, so nothing else changes.',ok:'Delete',danger:true,icon:'x'})){S.accs=S.accs.filter(a=>a.id!==id);save();renderMore()}});
+$('mRec').addEventListener('click',async e=>{const b=e.target.closest('[data-delrec]');if(!b)return;if(await ask({title:'Stop this repeating payment?',msg:'Entries already added stay in your records.',ok:'Stop',danger:true,icon:'refund'})){const id=b.dataset.delrec;S.rec=S.rec.filter(r=>r.id!==id);S.tx.forEach(t=>{if(t.rec===id)delete t.rec});save();renderMore()}});
 $('mCur').addEventListener('input',()=>{S.cur=$('mCur').value||'₹';save()});
 $('mWipe').onclick=wipeAll;
 async function wipeAll(){
   const cloud=!!(user&&fs);
-  if(!confirm(cloud?'Delete ALL your records, accounts, budgets and repeating payments, on every phone and in the cloud? You stay signed in.':'Delete ALL transactions, accounts and settings on this phone? This cannot be undone.'))return;
-  if(!confirm('Are you sure? This cannot be undone. Back up first if unsure.'))return;
+  if(!await ask({title:'Delete all data?',msg:cloud?'This erases all your records, accounts, budgets and repeating payments on every phone and in the cloud. You stay signed in. This cannot be undone.':'This erases all records, accounts and settings on this phone. This cannot be undone.',ok:'Delete all',danger:true,typed:'DELETE',icon:'x'}))return;
   const now=Date.now(),ids=new Set(S.tx.map(t=>t.id));
   if(cloud){
     toast('Deleting…');
@@ -639,8 +660,8 @@ $('bkJson').onclick=backupJson;
 $('bkCsv').onclick=()=>{try{download('expenses-'+today()+'.csv',csv(),'text/csv');toast('CSV saved to Downloads')}catch(e){toast('Export failed')}};
 $('bkRestore').onclick=()=>$('bkFile').click();
 $('bkFile').onchange=()=>{const f=$('bkFile').files[0];if(!f)return;const r=new FileReader();
-  r.onload=()=>{try{const d=JSON.parse(r.result);if(!d||d.v!==2||!Array.isArray(d.tx)||!Array.isArray(d.accs))throw 0;
-    if(!confirm(`Restore ${d.tx.length} transactions? This replaces everything in the app now.`))return;
+  r.onload=async()=>{try{const d=JSON.parse(r.result);if(!d||d.v!==2||!Array.isArray(d.tx)||!Array.isArray(d.accs))throw 0;
+    if(!await ask({title:`Restore ${d.tx.length} transactions?`,msg:'This replaces what is in the app now with the backup file.',ok:'Restore',icon:'refund'}))return;
     const ok=s=>/^\d{4}-\d{2}-\d{2}$/.test(s);
     const clean={v:2,tx:d.tx.filter(t=>t&&['exp','inc','tr'].includes(t.type)&&+t.amt>0).map(t=>({id:String(t.id||uid()),type:t.type,amt:+t.amt,date:ok(t.date)?t.date:today(),cat:String(t.cat||'Other'),acc:String(t.acc||''),to:String(t.to||''),note:String(t.note||''),ts:+t.ts||0,...(t.rec?{rec:String(t.rec)}:{})})),
       accs:d.accs.map(a=>({id:String(a.id),name:String(a.name),open:+a.open||0})),
@@ -704,6 +725,21 @@ $('fDel').onclick=()=>{const i=S.tx.findIndex(x=>x.id===editId);if(i<0)return;un
 /* ---------- toast ---------- */
 let tt;
 function toast(m,u){$('toastT').textContent=m;$('toastB').hidden=!u;$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>{$('toast').classList.remove('on');undo=null},u?6000:2200)}
+/* ---------- in-app confirm dialog ---------- */
+let dlgRes=null;
+function closeDlg(v,fromPop){$('dlg').classList.remove('on');const r=dlgRes;dlgRes=null;if(!fromPop&&history.state&&history.state.dlg)history.back();if(r)r(v)}
+function ask(o){return new Promise(res=>{
+  const d=$('dlg');d.classList.toggle('danger',!!o.danger);
+  $('dIc').innerHTML=svg(o.icon||(o.danger?'warn':'save'));$('dT').textContent=o.title;$('dM').textContent=o.msg||'';
+  $('dOk').textContent=o.ok||'OK';$('dNo').textContent=o.cancel||'Cancel';
+  const inp=$('dIn');inp.hidden=!o.typed;inp.value='';inp.placeholder=o.typed?'Type '+o.typed:'';
+  $('dOk').disabled=!!o.typed;inp.oninput=()=>{$('dOk').disabled=inp.value.trim().toUpperCase()!==o.typed};
+  dlgRes=res;
+  d.classList.add('on');history.pushState({...(history.state||{}),dlg:1},'');
+  setTimeout(()=>(o.typed?inp:$('dNo')).focus(),50)})}
+$('dNo').onclick=()=>closeDlg(false);
+$('dOk').onclick=()=>{if(!$('dOk').disabled)closeDlg(true)};
+$('dlg').addEventListener('click',e=>{if(e.target.id==='dlg')closeDlg(false)});
 $('toastB').onclick=()=>{if(undo){undo.u=Date.now();if(S.del)delete S.del[undo.id];S.tx.push(undo);undo=null;save();render();toast('Transaction restored')}};
 
 /* ---------- cloud sync (Firebase: Google sign-in + Firestore) ---------- */
@@ -735,14 +771,13 @@ function hideGate(){$('gate').classList.remove('on');$('gStat').textContent=''}
 function resetLocal(){const keep=new Set(['lastBackup']);Object.keys(S).forEach(k=>{if(!keep.has(k))delete S[k]});Object.assign(S,fresh(),{catsV:2,del:{}});metaHash=null;save(true)}
 async function signOutCloud(){
   if(!auth||!user)return;
-  if(!confirm('Sign out? Your records stay safe in your Google account and will be removed from this phone. Sign in again to get them back.'))return;
+  if(!await ask({title:'Sign out?',msg:'Your records stay safe in your Google account and are removed from this phone. Sign in again to get them back.',ok:'Sign out',icon:'cloud'}))return;
   setMsg('Saving before sign out…');await syncNow();
-  if(/Offline|Could not|blocking|hiccup|wrong/i.test(syncMsg)&&!confirm('Some changes may not have reached the cloud yet. Sign out anyway?'))return;
+  if(/Offline|Could not|blocking|hiccup|wrong/i.test(syncMsg)&&!await ask({title:'Sign out anyway?',msg:'Some changes may not have reached the cloud yet. If you sign out now they will be lost.',ok:'Sign out',danger:true}))return;
   resetLocal();delete S.sync;await save(true);await auth.signOut()}
 async function deleteAccount(){
   if(!auth||!user)return;
-  if(!confirm('Delete your account? This permanently erases all your records from the cloud and from this phone.'))return;
-  if(!confirm('Are you absolutely sure? This cannot be undone. Make a backup file first if unsure.'))return;
+  if(!await ask({title:'Delete your account?',msg:'This permanently erases all your records from the cloud and from this phone, and removes your sign-in. This cannot be undone.',ok:'Delete account',danger:true,typed:'DELETE',icon:'x'}))return;
   setMsg('Deleting…');
   try{
     const base=userRef();
@@ -811,7 +846,7 @@ function schedulePush(){if(!user||!fs)return;clearTimeout(pushTimer);pushTimer=s
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncNow()});
 setInterval(()=>{if(document.visibilityState==='visible')syncNow()},30000);
 function renderSync(){
-  const ft=$('mFoot');if(ft)ft.textContent=user?'My expenses · synced with '+(user.email||'your Google account'):'My expenses · saved on this phone';
+  const ft=$('mFoot');if(ft)ft.textContent=(user?'Synced with '+(user.email||'your Google account'):'Saved on this phone')+' · version '+APP_VER;
   const el=$('mSync');if(!el)return;
   if(!FB_CONFIG){$('mSyncG').style.display='none';return}
   if(!fbReady){el.innerHTML=`<div class="it"><div class="ic">${svg('cloud')}</div><div class="m">Cloud sync<small id="sySt">${esc(syncMsg||'Loading…')}</small></div></div>`;return}
